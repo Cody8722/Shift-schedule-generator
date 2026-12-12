@@ -55,6 +55,7 @@ DELETE /api/schedule-shares/:token
 GET    /api/schedule-shares/:token
 GET    /
 GET    /robots.txt
+GET    /health
 ```
 
 ### MongoDB Schema

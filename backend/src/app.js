@@ -21,6 +21,18 @@ const app = express();
 // 信任代理設定 (必須在 rate limiter 之前設定)
 app.set('trust proxy', 1);
 
+// 請求日誌：每個請求結束時印一行到 stdout（Render 的 Logs 頁看得到）。
+// 主要用途是確認 cron-job.org 的定時喚醒有真的打到這台伺服器。
+// 測試環境不印，避免洗版 Jest 輸出。
+app.use((req, res, next) => {
+  if (process.env.NODE_ENV === 'test') return next();
+  const start = Date.now();
+  res.on('finish', () => {
+    console.log(`[req] ${req.method} ${req.originalUrl} ${res.statusCode} ${Date.now() - start}ms`);
+  });
+  next();
+});
+
 // Security headers
 app.use(helmet({
   contentSecurityPolicy: {
@@ -108,6 +120,14 @@ app.use(sharesRouter);
 // robots.txt（爬蟲不索引 API 路徑）
 app.get('/robots.txt', (req, res) => {
   res.type('text/plain').send('User-agent: *\nDisallow: /api/\n');
+});
+
+// 健康檢查：給 cron-job.org 定時喚醒用。回應極小、不碰資料庫。
+// 注意：onrender.com 上的 /robots.txt 由 Render 平台直接回應，不會進到這支程式，
+// 所以定時喚醒要打 /health 才真的會叫醒伺服器。
+app.get('/health', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.type('text/plain').send('ok');
 });
 
 // Production：serve 前端 dist 靜態檔
