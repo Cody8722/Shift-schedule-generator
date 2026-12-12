@@ -58,7 +58,8 @@ jobs:
 
   e2e-test:
     name: E2E Tests (Playwright 1.59.1)
-    runs-on: ubuntu-latest
+    # Playwright 1.59.1 不支援 ubuntu-latest 現在指向的 ubuntu-26.04，先固定 24.04
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout code
