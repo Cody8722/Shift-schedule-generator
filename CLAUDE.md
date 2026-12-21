@@ -271,6 +271,8 @@ GitHub Actions（`.github/workflows/ci-cd.yml`）在推送到 `develop`/`release
 2. `frontend-test`：`frontend/` 安裝依賴 + `npm test`（Vitest）
 3. `e2e-test`：安裝 `backend/`、`frontend/`、`e2e/` 依賴，`npx playwright install --with-deps chromium`，再跑 `npx playwright test`；失敗時上傳 `playwright-report` artifact（保留 7 天）
 
+另有 `.github/workflows/wake-render.yml`（喚醒 Render 網站）：每 10 分鐘（分鐘 7/17/27/37/47/57，UTC）打一次正式站 `/health`，冷啟動給 90 秒、最多試 3 次，結果印在執行日誌和摘要。排程只在預設分支 `release` 生效；GitHub 排程可能延遲或被跳過，repo 60 天沒活動會被自動停用，要到 Actions 頁面手動重新啟用。也可在 Actions 頁面手動執行（workflow_dispatch）。
+
 ---
 
 ## 特定操作的必做事項
