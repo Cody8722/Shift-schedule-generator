@@ -1,0 +1,82 @@
+name: 喚醒 Render 網站
+
+# 每 10 分鐘打一次 /health，讓 Render 免費方案不會因閒置睡著。
+# 取代原本的 cron-job.org 排程（cron-job.org 從 2026-12-21 清晨起連續被 Render 擋下）。
+#
+# 注意：
+# - 排程只會在預設分支（release）上的這個檔案生效，放在 develop 不會跑。
+# - GitHub 的排程在尖峰時可能延遲或被跳過，不保證準時；分鐘數避開整點（:00）比較不會被擠掉。
+# - repo 連續 60 天沒有任何活動，GitHub 會自動停用排程，要到 Actions 頁面手動重新啟用。
+# - cron 用的是 UTC，日誌裡另外印台北時間方便對照 Render 的 [req] 紀錄。
+
+on:
+  schedule:
+    - cron: '7,17,27,37,47,57 * * * *'
+  workflow_dispatch:
+
+# 同一時間只跑一個，前一次還在重試時不要疊上去
+concurrency:
+  group: wake-render
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  wake:
+    name: 打 /health
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      WAKE_URL: https://shift-schedule-generator.onrender.com/health
+      MAX_TRIES: '3'
+      # 免費方案冷啟動大約要 30～60 秒，給寬一點
+      PER_TRY_TIMEOUT: '90'
+      RETRY_WAIT: '20'
+    steps:
+      - name: 喚醒並記錄結果
+        shell: bash
+        run: |
+          set -u
+          rm -f /tmp/rows.md
+          ok=0
+          for i in $(seq 1 "$MAX_TRIES"); do
+            rm -f /tmp/body.txt /tmp/err.txt
+            now_utc=$(date -u '+%Y-%m-%d %H:%M:%S')
+            now_tpe=$(TZ=Asia/Taipei date '+%Y-%m-%d %H:%M:%S')
+            # -w 印出狀態碼與耗時；連線失敗時 curl 回 000
+            result=$(curl -sS -o /tmp/body.txt \
+              -w '%{http_code} %{time_total}' \
+              --max-time "$PER_TRY_TIMEOUT" \
+              -H 'Cache-Control: no-cache' \
+              -A 'github-actions-wake' \
+              "$WAKE_URL" 2>/tmp/err.txt) || true
+            code=${result%% *}
+            secs=${result##* }
+            body=$(head -c 200 /tmp/body.txt 2>/dev/null | tr '\n' ' ')
+            err=$(head -c 200 /tmp/err.txt 2>/dev/null | tr '\n' ' ')
+            echo "[喚醒] 第 ${i}/${MAX_TRIES} 次 台北 ${now_tpe}（UTC ${now_utc}） 狀態=${code:-000} 耗時=${secs:-?}s 回應=${body} ${err}"
+            # 摘要表格裡去掉 | < > 以免把表格或 HTML 弄壞
+            safe=$(printf '%s %s' "$body" "$err" | tr -d '|<>')
+            echo "| ${i} | ${now_tpe} | ${code:-000} | ${secs:-?}s | ${safe} |" >> /tmp/rows.md
+            if [ "${code:-000}" = "200" ]; then
+              ok=1
+              break
+            fi
+            if [ "$i" -lt "$MAX_TRIES" ]; then
+              sleep "$RETRY_WAIT"
+            fi
+          done
+
+          {
+            echo "### 喚醒結果"
+            echo
+            echo "| 次數 | 台北時間 | 狀態碼 | 耗時 | 回應 |"
+            echo "|---|---|---|---|---|"
+            cat /tmp/rows.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$ok" -ne 1 ]; then
+            echo "::error::${MAX_TRIES} 次都沒拿到 200，網站可能沒醒或被 Render 擋下"
+            exit 1
+          fi
+          echo "[喚醒] 成功"
